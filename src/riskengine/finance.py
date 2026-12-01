@@ -335,7 +335,8 @@ def _evaluate(finance: dict, scenarios: list[dict], requirements: list[dict], re
                 cash_error = "Settlement and remaining cash cannot be reconciled with total liquid cash"
                 result["settlement"] = _unassessed("CASH_DOUBLE_ALLOCATION", detail=cash_error)
             if gap is not None and gap > ZERO:
-                cash_error = cash_error or "Known settlement cash is insufficient"
+                if contribution is not None and number("total_liquid_cash") is not None and contribution > number("total_liquid_cash"):
+                    cash_error = cash_error or "Total liquid cash cannot cover the required settlement contribution"
                 result["settlement"]["funding_gap"] = money(gap)
     except FinanceInputError as exc:
         cash_error = str(exc)

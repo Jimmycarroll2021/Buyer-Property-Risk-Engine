@@ -391,7 +391,7 @@ def preoffer_costs(case, assessment, options=None, *, sales_capture=None, legacy
         submitted = options.get("comparable_sales", [])
         if not isinstance(submitted, list) or len(submitted) > 200:
             raise FinanceInputError("comparable_sales must be a list of up to 200 records")
-        sales = _sales(case.get("property") or {}, cutoff, offer, capture, submitted)
+        sales = _sales(case.get("property") or {}, cutoff, offer, capture, submitted, legacy=legacy)
         rows = [_offer_row(f, p, label, horizon, terms, selling, legacy=legacy)
                 for p, label, terms in [(offer, "Proposed offer", base_terms), (alternative, "Alternative offer", base_terms),
                                         (offer, "Proposed offer under stress", stress)]]

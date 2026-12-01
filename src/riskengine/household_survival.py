@@ -76,8 +76,6 @@ def _funding(f, offer, *, legacy):
     elif cash is None:
         gaps.add("cash_after_settlement")
     confirmed = f.get("funding_confirmed") is True and not changed and gap is not None and not contradictory
-    if not legacy:
-        gap, contradictory = cash_constraints(contribution, allocated, total, cash, originally_remaining=original_cash)
     if contradictory:
         status = "inconsistent"
     elif gap is None:

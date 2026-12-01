@@ -64,6 +64,7 @@ def _parser():
     s.add_argument("--buyer-inputs", help="Private JSON containing finance, buyer_protection and optional preoffer scenario inputs")
     s.add_argument("--output", default="runtime/preoffer-assessment.json")
     s = sub.add_parser("replay", help="Verify an immutable assessment against its pinned inputs")
+    s.add_argument("--require-exact", action="store_true", help="Also fail when only runtime provenance differs")
     s.add_argument("assessment_id")
     sub.add_parser("sources", help="List configured source IDs, adapters and activation status")
     s = sub.add_parser("collect", help="Capture one configured source with explicit scope limits")
@@ -183,7 +184,7 @@ def main(argv=None):
             elif args.command == "replay":
                 from .pipeline import assessment_replay_report
                 result = assessment_replay_report(store, args.tenant, args.assessment_id)
-                if not result["substantive_match"]:
+                if not result["substantive_match"] or (args.require_exact and not result["exact_match"]):
                     print(json.dumps(result, indent=2))
                     return 2
             elif args.command == "collect":
