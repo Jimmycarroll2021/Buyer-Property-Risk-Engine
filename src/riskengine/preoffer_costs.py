@@ -190,7 +190,7 @@ def _sale_costs(f, options):
     return amount(fixed, "selling_costs") if fixed is not None else None
 
 
-def _offer_row(base, price, label, horizon, terms, selling):
+def _offer_row(base, price, label, horizon, terms, selling, *, legacy):
     f = dict(base)
     gaps = set()
     original = _optional(base, "purchase_price")
@@ -226,6 +226,14 @@ def _offer_row(base, price, label, horizon, terms, selling):
         after = None
     if after is None and total is not None and required is not None and not allocation_error:
         after = total - required
+    if not legacy:
+        from .finance import cash_constraints
+        funding_gap, inconsistent = cash_constraints(required, allocated, total, after,
+                                                      originally_remaining=_optional(f, "cash_after_settlement"))
+        if inconsistent:
+            after = None
+            allocation_error = True
+            gaps.add("reconcile_cash_double_allocation")
     if after is None:
         gaps.add("cash_after_settlement")
     reserve = _optional(f, "protected_reserve")
@@ -249,9 +257,10 @@ def _offer_row(base, price, label, horizon, terms, selling):
     minimum = after
     monthly = None
     first_breach = 0 if after is not None and reserve is not None and after < reserve else None
-    funding_gap = max(ZERO, required-allocated) if required is not None and allocated is not None else None
+    if legacy:
+        funding_gap = max(ZERO, required-allocated) if required is not None and allocated is not None else None
     can_trace = bool(budget and schedule and cash is not None and reserve is not None and
-                     cash >= ZERO and not allocation_error and (funding_gap is None or funding_gap == ZERO))
+                     cash >= ZERO and not allocation_error and (funding_gap == ZERO or (legacy and funding_gap is None)))
     if budget and schedule:
         operating = budget["income_monthly"] * terms["income_factor"] + budget["rent_net"] - budget["living_monthly"] - budget["other_debt_monthly"] - budget["property_costs_monthly"] * terms["property_cost_factor"]
         for period in schedule:
@@ -296,10 +305,10 @@ def _offer_row(base, price, label, horizon, terms, selling):
             "minimum_cash": money(minimum) if can_trace else None, "ending_cash": money(cash) if can_trace else None,
             "break_even_resale": money(break_even), "horizon_months": horizon, "break_even_detail": detail,
             "terms": {k: str(v) if isinstance(v, Decimal) else v for k, v in terms.items()},
-            "missing_inputs": sorted(gaps), "funding_confirmed": f.get("funding_confirmed") is True and ratio == ONE}
+            "missing_inputs": sorted(gaps), "funding_confirmed": f.get("funding_confirmed") is True and ratio == ONE and (legacy or (not allocation_error and funding_gap == ZERO))}
 
 
-def preoffer_costs(case, assessment, options=None, *, sales_capture=None):
+def preoffer_costs(case, assessment, options=None, *, sales_capture=None, legacy=False):
     """Calculate from this case version, explicit what-ifs and a pinned offline sales capture."""
     options = options or {}
     if not isinstance(options, dict):
@@ -341,7 +350,7 @@ def preoffer_costs(case, assessment, options=None, *, sales_capture=None):
         if not isinstance(submitted, list) or len(submitted) > 200:
             raise FinanceInputError("comparable_sales must be a list of up to 200 records")
         sales = _sales(case.get("property") or {}, cutoff, offer, capture, submitted)
-        rows = [_offer_row(f, p, label, horizon, terms, selling)
+        rows = [_offer_row(f, p, label, horizon, terms, selling, legacy=legacy)
                 for p, label, terms in [(offer, "Proposed offer", base_terms), (alternative, "Alternative offer", base_terms),
                                         (offer, "Proposed offer under stress", stress)]]
     return {"price_evidence": sales, "offer_comparison": rows,

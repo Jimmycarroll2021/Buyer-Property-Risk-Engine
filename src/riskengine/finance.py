@@ -49,6 +49,21 @@ def money(value: Decimal | None) -> str | None:
         return str(value.quantize(CENT, rounding=ROUND_HALF_UP))
 
 
+def cash_constraints(required, allocated, total, remaining, *, originally_remaining=None):
+    """Return the minimum known shortage and whether separately asserted cash is impossible."""
+    gaps = [required - value for value in (allocated, total) if required is not None and value is not None]
+    if remaining is not None and remaining < 0:
+        gaps.append(-remaining)
+    # Sufficient total cash alone does not establish how much was allocated.
+    gap = max([ZERO, *gaps]) if gaps and (allocated is not None or max(gaps) > 0) else None
+    inconsistent = total is not None and (
+        (allocated is not None and originally_remaining is not None and allocated + originally_remaining > total)
+        or (required is not None and remaining is not None and required + remaining > total)
+        or (allocated is not None and allocated > total)
+    )
+    return gap, inconsistent
+
+
 def normalise_rate(value: Any, unit: str = "decimal") -> Decimal:
     rate = amount(value, "annual rate")
     if unit in ("percent", "per_cent", "%"):
@@ -212,7 +227,7 @@ def _budget(finance: dict) -> tuple[dict[str, Decimal], list[str]]:
 
 
 def evaluate_finance(finance: dict | None, scenarios: list[dict] | None = None,
-                     requirements: list[dict] | None = None) -> dict:
+                     requirements: list[dict] | None = None, *, legacy_funding=False) -> dict:
     f = finance or {}
     requirements = requirements or []
     result: dict[str, Any] = {
@@ -230,11 +245,11 @@ def evaluate_finance(finance: dict | None, scenarios: list[dict] | None = None,
         return result
     with localcontext() as ctx:
         ctx.prec = PRECISION
-        _evaluate(finance=f, scenarios=scenarios or [], requirements=requirements, result=result)
+        _evaluate(finance=f, scenarios=scenarios or [], requirements=requirements, result=result, legacy_funding=legacy_funding)
     return result
 
 
-def _evaluate(finance: dict, scenarios: list[dict], requirements: list[dict], result: dict) -> None:
+def _evaluate(finance: dict, scenarios: list[dict], requirements: list[dict], result: dict, legacy_funding: bool) -> None:
     f = finance
     loan_error = None
     schedule = []
@@ -307,6 +322,21 @@ def _evaluate(finance: dict, scenarios: list[dict], requirements: list[dict], re
             if allocated + after > total:
                 cash_error = "Cash allocated to acquisition plus post-settlement cash exceeds total liquid cash"
                 result["settlement"] = _unassessed("CASH_DOUBLE_ALLOCATION", detail=cash_error)
+        if not legacy_funding:
+            def number(key):
+                return amount(f[key], key) if f.get(key) is not None else None
+            contribution = None
+            if not _missing(f, settlement_fields[:-1]):
+                contribution = sum(number(key) for key in settlement_fields[:3]) - number("loan_funds")
+            remaining = number("cash_after_settlement")
+            gap, inconsistent = cash_constraints(contribution, number("cash_allocated"), number("total_liquid_cash"),
+                                                 remaining, originally_remaining=remaining)
+            if inconsistent:
+                cash_error = "Settlement and remaining cash cannot be reconciled with total liquid cash"
+                result["settlement"] = _unassessed("CASH_DOUBLE_ALLOCATION", detail=cash_error)
+            if gap is not None and gap > ZERO:
+                cash_error = cash_error or "Known settlement cash is insufficient"
+                result["settlement"]["funding_gap"] = money(gap)
     except FinanceInputError as exc:
         cash_error = str(exc)
         result["settlement"] = _unassessed("INVALID_INPUT", detail=cash_error)

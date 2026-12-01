@@ -23,8 +23,8 @@ from .paths import project_root
 from .spatial import assess_spatial, vertical_clearance
 
 ENGINE_VERSION = "0.1.0"
-RULE_VERSION = "0.2.0"
-SUPPORTED_RULE_VERSIONS = frozenset({"0.1.0", RULE_VERSION})
+RULE_VERSION = "0.3.0"
+SUPPORTED_RULE_VERSIONS = frozenset({"0.1.0", "0.2.0", RULE_VERSION})
 RUNTIME_VERSIONS = {"python":platform.python_version(), "shapely":shapely.__version__,
                     "geos":shapely.geos_version_string,"pyproj":pyproj.__version__,"proj":pyproj.proj_version_str}
 CONFIDENCE = {"Low": 0, "Medium": 1, "High": 2}
@@ -679,7 +679,7 @@ def _coverage(results: list[dict], *, public_only: bool = False) -> dict:
             "complete":bool(count and not gaps),"critical_gaps":critical,"unresolved_checks":gaps}
 
 
-def _evaluate_case(case: dict, observations: list[dict], checks: list[dict] | dict | None, rule_version: str) -> dict:
+def _evaluate_case(case: dict, observations: list[dict], checks: list[dict] | dict | None, rule_version: str, runtime_versions: dict) -> dict:
     """Assess a case without network, clock, storage mutation or model calls.
 
     ``checks`` is a trusted, versioned server manifest override for integration
@@ -726,7 +726,7 @@ def _evaluate_case(case: dict, observations: list[dict], checks: list[dict] | di
     pinned = sorted(unique.values(),key=lambda o:o["observation_id"])
     input_hash = canonical_hash({"case":case,"observations":pinned,"checks":manifest,
                                  "engine_version":ENGINE_VERSION,"rule_version":rule_version,
-                                 "runtime_versions":RUNTIME_VERSIONS})
+                                 "runtime_versions":runtime_versions})
     grouped: dict[str,list[dict]] = defaultdict(list)
     excluded = []
     rejected: dict[str,list[dict]] = defaultdict(list)
@@ -745,7 +745,7 @@ def _evaluate_case(case: dict, observations: list[dict], checks: list[dict] | di
     identity = property_info.get("identity_confirmed") is True and property_info.get("ambiguous") is not True
     if property_info.get("unit_required") is True and not property_info.get("unit_id"):
         identity = False
-    finance = evaluate_finance(case.get("finance"),scenarios,requirements)
+    finance = evaluate_finance(case.get("finance"), scenarios, requirements, legacy_funding=rule_version != RULE_VERSION)
     finance_known = True
     if case.get("finance",{}).get("received_at"):
         finance_known = _date(case["finance"]["received_at"],"finance.received_at") <= as_of
@@ -857,7 +857,7 @@ def _evaluate_case(case: dict, observations: list[dict], checks: list[dict] | di
     output = {
         "case_id":case["case_id"],"property_id":case["property_id"],"as_of":case["as_of"],
         "engine_version":ENGINE_VERSION,"rule_version":rule_version,"input_hash":input_hash,
-        "runtime_versions":RUNTIME_VERSIONS,
+        "runtime_versions":runtime_versions,
         "manifest_hash":canonical_hash(manifest),
         "assessment_mode":case.get("assessment_mode","full_due_diligence"),
         "status":"COMPLETE" if full["complete"] else "INCOMPLETE",
@@ -886,13 +886,13 @@ def _evaluate_case(case: dict, observations: list[dict], checks: list[dict] | di
 
 
 def evaluate_case(case: dict, observations: list[dict], checks: list[dict] | dict | None = None, *,
-                  rule_version: str = RULE_VERSION) -> dict:
+                  rule_version: str = RULE_VERSION, _identity_runtime: dict | None = None) -> dict:
     """Public deterministic entry point; see ENGINE_CONTRACT.md for input kinds."""
     if rule_version not in SUPPORTED_RULE_VERSIONS:
         raise EngineInputError("Unsupported check rule version")
     with localcontext() as ctx:
         ctx.prec = 40
-        return _evaluate_case(case, observations, checks, rule_version)
+        return _evaluate_case(case, observations, checks, rule_version, RUNTIME_VERSIONS if _identity_runtime is None else _identity_runtime)
 
 
 def apply_purchase_rules(case: dict, assessment: dict, decision_evidence: dict, *, rule_version: str | None = None) -> dict:

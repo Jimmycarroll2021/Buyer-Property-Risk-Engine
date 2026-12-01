@@ -181,13 +181,11 @@ def main(argv=None):
                 result = {"buyer_summary": result["buyer_summary"], "case_id": args.case_id, "assessment_id": result["assessment_id"], "status": result["status"],
                           "json": str(Path(args.output).resolve()), "report": str(Path(args.output).with_suffix(".html").resolve())}
             elif args.command == "replay":
-                from .engine import canonical_hash
-                from .pipeline import replay_assessment
-                saved, replayed = replay_assessment(store, args.tenant, args.assessment_id)
-                equal = canonical_hash(saved) == canonical_hash(replayed)
-                result = {"assessment_id": args.assessment_id, "exact_match": equal,
-                          "saved_result_hash": canonical_hash(saved), "replayed_result_hash": canonical_hash(replayed)}
-                if not equal: print(json.dumps(result, indent=2)); return 2
+                from .pipeline import assessment_replay_report
+                result = assessment_replay_report(store, args.tenant, args.assessment_id)
+                if not result["substantive_match"]:
+                    print(json.dumps(result, indent=2))
+                    return 2
             elif args.command == "collect":
                 bounds = read_json(args.bounds) if args.bounds else None
                 if args.enqueue:

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from riskengine.api import create_app
 from riskengine.desktop import LocalDashboard
-from riskengine.pipeline import import_observations, replay_assessment
+from riskengine.pipeline import assessment_replay_report, import_observations, replay_assessment
 from riskengine.storage import Store
 
 
@@ -99,7 +99,26 @@ def test_legacy_jardine_replays_against_archived_result(tmp_path):
                         trusted_public=True, preserve_received_at=True)
     _, obs = db.assessment_inputs("demo", case["case_id"], 1)
     db.save_assessment("demo", case["case_id"], stored, observations=obs, case_version=1)
-    assert replay_assessment(db, "demo", stored["assessment_id"]) == (stored, stored)
+    saved, actual = replay_assessment(db, "demo", stored["assessment_id"])
+    assert saved == stored
+    report = assessment_replay_report(db, "demo", stored["assessment_id"])
+    assert report["substantive_match"] is True
+    if actual["runtime_versions"] == stored["runtime_versions"]:
+        assert actual == stored
+        assert report["exact_match"] and report["replay_mode"] == "exact"
+    else:
+        assert actual != stored and not report["exact_match"]
+        assert report["replay_mode"] == "cross_runtime_equivalent"
+    # A changed result is still a mismatch even when the archived interpreter differs.
+    from copy import deepcopy
+    from unittest.mock import patch
+    altered = deepcopy(stored)
+    altered["status"] = "different decision"
+    altered["runtime_versions"] = {**stored["runtime_versions"], "python": "older-runtime"}
+    replay_inputs = db.replay_inputs("demo", stored["assessment_id"])
+    with patch.object(db, "replay_inputs", return_value=(*replay_inputs[:2], altered)):
+        rejected = assessment_replay_report(db, "demo", stored["assessment_id"])
+    assert rejected["replay_mode"] == "mismatch" and not rejected["substantive_match"]
 
 
 def test_jardine_typed_lookup_to_household_priorities_and_identity_limits(tmp_path):
@@ -130,3 +149,32 @@ def test_jardine_typed_lookup_to_household_priorities_and_identity_limits(tmp_pa
         assert conflict["decision_evidence"]["public_marketing"] is None
         app.state.store.set_source_policy("demo", "act_unit", {"display_raw": False})
         assert client.get("/v1/assessments/" + saved["assessment_id"]).status_code == 403
+
+
+def test_insufficient_total_cash_closes_every_reserve_view(tmp_path):
+    case = scenario()
+    case["preoffer"] = {"offer_price": 200000, "lost_income_monthly": 0, "repair_cost": 0}
+    case["finance"] = dict(purchase_price=200000, loan_funds=100000, principal=100000,
+                           annual_rate_decimal=0, term_months=100, income_monthly=5000,
+                           living_monthly=2000, other_debt_monthly=0, property_costs_monthly=0,
+                           acquisition_costs=0, immediate_works=0, cash_after_settlement=3000,
+                           total_liquid_cash=50000, funding_confirmed=True, protected_reserve=2000)
+    with TestClient(create_app(tmp_path, {KEY: "demo"}), headers=AUTH) as client:
+        assert client.post("/v1/cases", json=case).status_code == 201
+        response = client.post("/v1/cases/" + case["case_id"] + "/assessments")
+        assert response.status_code == 201
+        saved = response.json()
+        brief = saved["preoffer_brief"]
+        for row in brief["costs"]["offer_comparison"]:
+            assert row["reserve_status"] == "unknown"
+            assert row["ending_cash"] is None and row["minimum_cash"] is None
+            assert row["funding_confirmed"] is False
+        assert brief["costs"]["offer_comparison"][0]["settlement_funding_gap"] == "50000.00"
+        settlement = brief["survival"]["settlement"]
+        assert settlement["state"] == "inconsistent" and settlement["funding_gap"] == "50000.00"
+        assert not brief["survival"]["combined"]["timeline"]
+        core = saved["financial_scenarios"]
+        assert core["settlement"]["funding_gap"] == "50000.00"
+        assert core["buffer"]["state"] == "NOT_ASSESSED"
+        assert all(row["state"] == "NOT_ASSESSED" for row in core["scenarios"])
+        assert client.get("/v1/assessments/" + saved["assessment_id"]).json() == saved
