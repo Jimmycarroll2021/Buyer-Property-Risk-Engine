@@ -22,6 +22,15 @@ function passed(check) { evidence.checks.push(check); write(); }
     await page.locator("#offer-street").fill("11/14 Currie Crescent");
     await page.locator("#offer-suburb").fill("Kingston");
     await page.locator("#offer-price").fill("800000");
+    async function openOptions() {
+      const options = page.locator(".offer-options");
+      if (!(await options.evaluate(el => el.open))) await options.locator("summary").click();
+    }
+    async function expand(label) {
+      await page.getByText(label,{exact:true}).click();
+    }
+    await openOptions();
+    await page.locator('[name="sample_finance"]').check();
     await page.locator("#compare-homes").check();
     await page.locator("#second-examples").getByRole("button",{name:/Ringrose/}).click();
     await page.screenshot({path:path.join(output,"offer-form.png")});
@@ -37,6 +46,8 @@ function passed(check) { evidence.checks.push(check); write(); }
     assert.match(await common.innerText(),/RZ5/);
     assert.match(await common.innerText(),/RZ1|RZ2/);
     assert.equal(await page.locator("#offer-issues li > h4").count(),3);
+    await expand("Alternative offer and long-hold costs");
+    await expand("Offer price and eligible comparable sales");
     assert.match(await page.locator("#offer-costs").innerText(),/Break-even resale price/);
     assert.match(await page.locator("#offer-sales").innerText(),/ACTLIS|redistribution|settled/i);
     assert.equal(await page.locator("#offer-coverage tbody tr").count(),65);
@@ -53,7 +64,8 @@ function passed(check) { evidence.checks.push(check); write(); }
     assert.match(await fresh.locator("#offer-side-by-side").innerText(),/Isaacs/);
     await fresh.close();
     passed("Second-home detail and exact two-home bookmark work in a new browser context.");
-    await page.locator(".offer-options > summary").click();
+    await page.getByRole("button",{name:"Edit offer assumptions"}).click();
+    await openOptions();
     await page.locator("#offer-price").fill("760000");
     await page.locator('[name="priority"]').selectOption("step_free");
     await page.locator('[name="planned_works"]').selectOption("extension");
@@ -62,15 +74,24 @@ function passed(check) { evidence.checks.push(check); write(); }
     await page.locator('[name="special_levy"]').fill("25000");
     await page.locator('[name="cost_rise"]').fill("50");
     await run();
+    await expand("Alternative offer and long-hold costs");
     assert.match(await page.locator("#offer-costs").innerText(),/24 months/);
     assert.match(await page.locator("#offer-costs").innerText(),/25,000/);
     assert.match(await page.locator("#offer-issues").innerText(),/extension|step.free/i);
     passed("Repricing, intended use, priorities, horizon and monthly and once-off stress can be changed from the form.");
+    await page.getByRole("button",{name:"Edit offer assumptions"}).click();
+    await openOptions();
     await page.locator("#compare-homes").uncheck();
     await page.locator('[name="sample_finance"]').uncheck();
     await run();
+    await expand("Alternative offer and long-hold costs");
     assert.match(await page.locator("#offer-costs").innerText(),/Unknown/);
     assert.match(await page.locator("#offer-costs").innerText(),/Needed to complete/);
+    const fundingRow = page.locator("#offer-costs tr").filter({has:page.getByText("Funding shortfall",{exact:true})});
+    const reserveRow = page.locator("#offer-costs tr").filter({has:page.getByText("Protected reserve",{exact:true})});
+    assert.match(await fundingRow.innerText(), /Unknown/);
+    assert.match(await reserveRow.innerText(), /Unknown/);
+    assert.match(await page.locator("#offer-summary").innerText(), /Settlement funding gap[\s\S]*Unknown/);
     passed("Address and offer alone produce a brief with missing buyer costs marked unknown.");
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);

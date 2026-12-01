@@ -90,6 +90,7 @@ def _household_decision(result):
     breach = ("At settlement" if month == 0 else f"Month {month}") if month is not None else (
         "Held through month 12" if combined.get("timeline") and settlement.get("protected_reserve") is not None else "Not assessed")
     metrics = [
+        _metric("Settlement funding", _words(settlement.get("state", "unknown")), "Funding gap: " + _money(settlement.get("funding_gap"))),
         _metric("Cash after settlement", _money(settlement.get("cash_after_settlement")), "Available to the household"),
         _metric("First-year cash out", _money(combined["first_year"].get("total_cash_out")), "Includes settlement, household expenses, repayments and the repair"),
         _metric("Lowest first-year cash", _money(combined.get("minimum_cash")), "Under the combined scenario"),
@@ -169,12 +170,15 @@ def _preoffer(result):
         summary = f'<h3>Comparable sales</h3><p>{_e(price["summary"])}</p>'
     if finance:
         columns = (("offer_price", "Offer"), ("cash_required", "Cash required"), ("monthly_repayment", "Monthly repayment"),
-                   ("minimum_cash", "Lowest cash balance"), ("break_even_resale", "Break-even resale"))
+                   ("settlement_funding_gap", "Settlement funding gap"), ("minimum_cash", "Lowest cash balance"), ("break_even_resale", "Break-even resale"))
         cells = ''.join('<tr><th scope="row">' + _e(row.get("label")) + '</th>'
-                        + ''.join(f'<td>{_money(row.get(key))}</td>' for key, _ in columns) + '</tr>' for row in finance)
+                        + ''.join(f'<td>{_money(row.get(key))}</td>' for key, _ in columns)
+                        + f'<td>{_e(_words(row.get("reserve_status", "unknown")))}</td>'
+                        + ('<td>Confirmed</td>' if row.get("funding_confirmed") is True else '<td>Unconfirmed</td>')
+                        + '</tr>' for row in finance)
         summary += ('<h3>Offer comparison</h3><div class="table-wrap"><table><thead><tr><th>Scenario</th>'
                     + ''.join(f'<th>{label}</th>' for _, label in columns)
-                    + '</tr></thead><tbody>' + cells + '</tbody></table></div>')
+                    + '<th>Protected reserve</th><th>Written funding confirmation</th></tr></thead><tbody>' + cells + '</tbody></table></div>')
     breakdown = ''.join(f'<details class="group-details"><summary>{_e(_words(key))}</summary>{_brief_values(costs[key])}</details>'
                         for key in ("price_evidence", "offer_comparison", "assumptions") if key in costs)
     coverage = brief.get("coverage") or {}

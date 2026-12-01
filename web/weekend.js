@@ -268,7 +268,14 @@ el("save").addEventListener("click",()=>run(async()=>{
 el("replay").addEventListener("click",()=>run(async()=>{
   if(!savedCurrent())return;
   const r=await api("/v1/weekend/assessments/"+encodeURIComponent(state.saved.assessment_id)+"/replay",{});
-  el("save-notice").textContent=r.exact_match?"Exact replay. The recomputed assessment matches the saved version.":"Replay differs from the saved version.";
+  let notice = "Replay differs from the saved version.";
+  if (r.exact_match) {
+    notice = "Exact replay. The recomputed assessment matches the saved version.";
+  } else if (r.substantive_match && r.replay_mode === "cross_runtime_equivalent") {
+    notice = "Equivalent calculation across runtimes. Saved runtime: " + JSON.stringify(r.saved_runtime) +
+      ". Replay runtime: " + JSON.stringify(r.replay_runtime) + ". The saved and replayed records differ.";
+  }
+  el("save-notice").textContent=notice;
 }).finally(savedControls));
 el("download").addEventListener("click",()=>run(async()=>{
   if(!savedCurrent())return;

@@ -77,6 +77,21 @@ const receipts=[], errors=[];
   await p.screenshot({path:path.join(out,'braddon.png')});
   await p.locator('#save').click();await p.waitForFunction(()=>document.querySelector('#save-notice').textContent.includes('Saved version 1.'));await ready();
   await p.locator('#replay').click();await p.waitForFunction(()=>document.querySelector('#save-notice').textContent.includes('Exact replay.'));await ready();
+  // Distinguish an equivalent calculation on a different runtime from a substantive mismatch.
+  for (const [mode, equivalent, message] of [
+    ['cross_runtime_equivalent',true,'Equivalent calculation across runtimes.'],
+    ['mismatch',false,'Replay differs from the saved version.']
+  ]) {
+    await p.route('**/v1/weekend/assessments/*/replay',route=>route.fulfill({json:{
+      exact_match:false,substantive_match:equivalent,replay_mode:mode,saved_runtime:'test-old',replay_runtime:'test-new'
+    }}),{times:1});
+    await p.locator('#replay').click();
+    await p.waitForFunction(expected=>document.querySelector('#save-notice').textContent.includes(expected),message);
+    const replayText=await p.locator('#save-notice').innerText();
+    assert.doesNotMatch(replayText,/Exact replay/);
+    if(equivalent) assert.match(replayText,/test-old.*test-new/);
+    await ready();
+  }
   const popup=p.waitForEvent('popup');await p.locator('#print').click();const report=await popup;
   await report.waitForFunction(()=>document.body.innerText.includes('Total first-year works, including urgent works:'));
   const printText=await report.locator('body').innerText();
