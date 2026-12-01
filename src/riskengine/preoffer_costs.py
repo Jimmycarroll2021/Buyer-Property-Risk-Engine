@@ -115,7 +115,20 @@ def _accepted_sale(record, subject, cutoff):
     return address, settled, price
 
 
-def _sales(subject, cutoff, offer, capture, submitted):
+def _range_attributes_match(subject, record):
+    """Conservative screening policy for a descriptive span, without estimating value."""
+    try:
+        bedrooms, other_bedrooms = (Decimal(str(row["bedrooms"])) for row in (subject, record))
+        area, other_area = (Decimal(str(row["internal_area_sqm"])) for row in (subject, record))
+        if not all(value.is_finite() for value in (bedrooms, other_bedrooms, area, other_area)):
+            return False
+        return (bedrooms == bedrooms.to_integral_value() and bedrooms >= 0 and bedrooms == other_bedrooms
+                and area > 0 and other_area > 0 and abs(other_area - area) <= area * Decimal("0.20"))
+    except (KeyError, ArithmeticError, ValueError):
+        return False
+
+
+def _sales(subject, cutoff, offer, capture, submitted, *, legacy=False):
     # The same address and settlement date is a single transaction. Conflicting prices suppress it.
     transactions = {}
     id_keys = {}
@@ -133,6 +146,7 @@ def _sales(subject, cutoff, offer, capture, submitted):
         else:
             transactions[key] = (record, address, price, settled)
     ranked = []
+    range_candidates = []
     for key, (record, address, price, settled) in transactions.items():
         if key in conflicts:
             continue
@@ -163,16 +177,44 @@ def _sales(subject, cutoff, offer, capture, submitted):
         rank = (not same_plan, distance if distance is not None else float("inf"),
                 -len(matches), -settled.toordinal(), _key(address))
         ranked.append((rank, row))
+        if not legacy and _range_attributes_match(subject, record):
+            range_candidates.append((rank, row, _street_identity(record), str(record.get("address_id") or "")))
     rows = [row for _, row in sorted(ranked, key=lambda pair: pair[0])[:5]]
     summary = "No eligible settled comparable is available to establish support for the proposed price."
-    if rows:
-        prices = [Decimal(row["price"]) for row in rows]
-        summary = f"{len(rows)} comparable sale(s) span A${min(prices):,.0f} to A${max(prices):,.0f}."
+    selected = rows
+    coverage = {}
+    if not legacy:
+        selected = []
+        addresses, identifiers = set(), set()
+        for _, row, address, identifier in sorted(range_candidates, key=lambda item: item[0]):
+            if address in addresses or (identifier and identifier in identifiers):
+                continue
+            addresses.add(address)
+            if identifier:
+                identifiers.add(identifier)
+            selected.append(row)
+        coverage = {"range_policy": "At least three distinct homes with matching bedroom counts and internal areas within 20% of the subject. Descriptive span only.",
+                    "range_minimum": 3, "range_candidate_count": len(selected),
+                    "range_record_ids": [], "capture_coverage": capture.get("coverage"),
+                    "as_of": cutoff.isoformat() if cutoff else None}
+        if len(selected) < 3:
+            selected = []
+            if rows:
+                summary = (f"{len(ranked)} eligible settled sale(s). The evidence does not support a price range. "
+                           + coverage["range_policy"])
+        else:
+            selected = selected[:5]
+            coverage["range_record_ids"] = [row["record_id"] for row in selected]
+            # Every range endpoint must remain traceable to a displayed reference.
+            rows = selected + [row for _, row in sorted(ranked, key=lambda item: item[0]) if row not in selected][:5-len(selected)]
+    if selected:
+        prices = [Decimal(row["price"]) for row in selected]
+        summary = f"{len(selected)} comparable sale(s) span A${min(prices):,.0f} to A${max(prices):,.0f}."
         if offer is not None:
             position = "above" if offer > max(prices) else "below" if offer < min(prices) else "within"
             summary += f" The offer is {position} that unadjusted range."
         summary += " Condition, size, title and sale timing can change the comparison."
-    return {"status": "comparison_available" if rows else "insufficient_evidence", "summary": summary,
+    return {**coverage, "status": "comparison_available" if selected else "insufficient_evidence", "summary": summary,
             "comparables": rows, "eligible_count": len(ranked), "conflicting_records": len(conflicts),
             "capture_version": capture.get("capture_version"), "source_url": capture.get("source_url"),
             "selection": "Settled in the preceding 730 days, same jurisdiction, suburb and dwelling type. Same plan first, then measured distance, matching attributes and recency. Distances require both coordinates.",
