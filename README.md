@@ -135,3 +135,7 @@ python -m pytest
 - The twenty original acceptance specifications are traced to executable tests where possible; the buyer usefulness study remains a separate unexecuted value gate.
 
 Do not publish the local server or `runtime/` directory on the internet. The local operating-system account is trusted and can read its files. Production exposure requires the deployment and identity work specified in the architecture.
+
+## Local source archive
+
+Run `python scripts/package_release.py` from a Git checkout to build the local ZIP from the commit at HEAD. The packager reads the exact paths in the committed `scripts/release-files.txt` from Git objects. Adding a distribution member requires reviewing and committing its path in that list. Local changes, staged edits, and additional files stay outside the archive. The ZIP contains its own revision-specific `file_manifest.json`. The repository-root manifest is the historical November 22 publication receipt.

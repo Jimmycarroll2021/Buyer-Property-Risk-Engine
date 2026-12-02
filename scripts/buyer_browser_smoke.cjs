@@ -17,6 +17,9 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || "playwright");
       await page.waitForURL(url.origin + "/");
     }
     await page.goto(url.href);
+    if (!url.searchParams.has("workspace") && !url.searchParams.has("case")) {
+      await page.getByRole("button", {name:"Evidence workspace", exact:true}).click();
+    }
     await page.locator("#buyer-signals [data-group=finance] h5").first().waitFor();
     assert.equal(await page.locator('input[type="password"]').count(), 0);
     assert.equal(await page.locator(".signal-group").count(), 4);

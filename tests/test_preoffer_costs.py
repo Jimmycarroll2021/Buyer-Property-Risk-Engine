@@ -127,3 +127,30 @@ def test_invalid_workbench_values_and_pure_inputs():
     before = deepcopy(CASE)
     costs(CASE, finance={"annual_rate_decimal": 0.05})
     assert before == CASE
+
+
+def test_range_requires_distinct_homes_with_known_comparable_size():
+    from datetime import datetime
+    from riskengine.preoffer_costs import _sales
+    subject = dict(CASE["property"], internal_area_sqm=100)
+    sales = [dict(SALE, address=f"{n} Other Street", bedrooms=2, internal_area_sqm=size,
+                  price=100000+n, source_ref=f"Settlement {n}", source_url=None)
+             for n, size in enumerate([80, 100, 120, 140], start=1)]
+    cutoff = datetime.fromisoformat(CASE["as_of"])
+    def compare(rows, legacy=False):
+        return _sales(subject, cutoff, Decimal(110000), {"coverage": "Private sample"}, rows, legacy=legacy)
+    assert "above" in compare(sales[:1], legacy=True)["summary"]
+    assert "range_record_ids" not in compare(sales, legacy=True)
+    for rows in (sales[:1], sales[:2], [sales[0], sales[1], sales[3]],
+                 [sales[0], sales[1], dict(sales[1], settled_on="2026-05-01")],
+                 [dict(sale, internal_area_sqm=None) for sale in sales],
+                 [dict(sale, bedrooms=1) for sale in sales]):
+        result = compare(rows)
+        assert result["status"] == "insufficient_evidence"
+        assert result["comparables"] and not result["range_record_ids"]
+        assert "above" not in result["summary"]
+    result = compare(sales)
+    assert result["status"] == "comparison_available" and result["range_candidate_count"] == 3
+    assert result["capture_coverage"] == "Private sample"
+    assert "100,003" in result["summary"] and "100,004" not in result["summary"]
+    assert set(result["range_record_ids"]) == {s["record_id"] for s in result["comparables"][:3]}

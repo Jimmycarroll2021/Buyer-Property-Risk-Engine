@@ -271,9 +271,34 @@ def assess_case(store, tenant_id, case_id, *, expected_version=None):
 
 def replay_assessment(store, tenant_id, assessment_id):
     """Recompute the original result without reading today's location sources."""
+    inputs = store.replay_inputs(tenant_id, assessment_id)
+    return inputs[2], _recompute_assessment(*inputs)
+
+
+def assessment_replay_report(store, tenant_id, assessment_id):
+    """Verify native byte identity, then isolate runtime provenance if it changed."""
+    case, observations, saved = store.replay_inputs(tenant_id, assessment_id)
+    replayed = _recompute_assessment(case, observations, saved)
+    saved_hash, actual_hash = canonical_hash(saved), canonical_hash(replayed)
+    exact = saved_hash == actual_hash
+    stored_runtime = saved.get("runtime_versions")
+    current_runtime = replayed.get("runtime_versions")
+    equivalent = exact
+    if not exact and isinstance(stored_runtime, dict) and stored_runtime != current_runtime:
+        # Run the same pinned inputs/rules again, using original runtime metadata
+        # only in the provenance fields and derived identities. No result fields
+        # are dropped: altered decisions or inconsistent stored hashes still fail.
+        original_identity = _recompute_assessment(case, observations, saved, identity_runtime=stored_runtime)
+        equivalent = canonical_hash(original_identity) == saved_hash
+    mode = "exact" if exact else "cross_runtime_equivalent" if equivalent else "mismatch"
+    return {"assessment_id": assessment_id, "exact_match": exact, "substantive_match": equivalent,
+            "replay_mode": mode, "saved_runtime": stored_runtime, "replay_runtime": current_runtime,
+            "saved_result_hash": saved_hash, "replayed_result_hash": actual_hash}
+
+
+def _recompute_assessment(case, observations, saved, *, identity_runtime=None):
     from .purchase_decision import SUPPORTED_PURCHASE_RULE_VERSIONS
 
-    case, observations, saved = store.replay_inputs(tenant_id, assessment_id)
     preoffer = any(key in saved for key in ("preoffer_version", "preoffer_capture", "preoffer_brief"))
     if preoffer:
         capture = saved.get("preoffer_capture")
@@ -283,7 +308,7 @@ def replay_assessment(store, tenant_id, assessment_id):
     check_version = saved.get("rule_version")
     if not isinstance(check_version, str) or check_version not in SUPPORTED_RULE_VERSIONS:
         raise Conflict("The recorded check rule version is unavailable for replay")
-    replayed = evaluate_case(case, observations, rule_version=check_version)
+    replayed = evaluate_case(case, observations, rule_version=check_version, _identity_runtime=identity_runtime)
     if any(key in saved for key in ("purchase_rule_version", "purchase_decision", "decision_evidence")):
         version = saved.get("purchase_rule_version")
         if not isinstance(version, str) or version not in SUPPORTED_PURCHASE_RULE_VERSIONS:
@@ -298,7 +323,7 @@ def replay_assessment(store, tenant_id, assessment_id):
         if "weekend_study" not in case:
             raise Conflict("The pinned weekend study is unavailable")
         replayed = attach_study(case, replayed)
-    return saved, replayed
+    return replayed
 
 
 def import_observations(store, tenant_id, case_id, rows, *, trusted_public=False, preserve_received_at=False):

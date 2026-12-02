@@ -56,6 +56,13 @@ async function openOfferView() {
         toggleComparison(); offerField("street").focus();
       }
     });
+    $("edit-offer").addEventListener("click", () => {
+      fillOfferForm(offerPage.homes);
+      const original = offerPage.homes[0].saved;
+      offerPage.editing = offerPage.homes.length === 1 && !original.finance_is_illustrative ? original : null;
+      $("offer-editor").hidden = false;
+      offerField("offer_price").focus();
+    });
     $("privacy-route").addEventListener("click", () => {
       if (previewMode()) { $("private-launch").hidden = !$("private-launch").hidden; return; }
       $("offer-editor").hidden = false;
@@ -382,6 +389,7 @@ function offerCosts(brief, saved) {
     ["Cash left after settlement","cash_after_settlement"],["Monthly mortgage","monthly_repayment"],
     ["Month one household surplus","monthly_surplus"],["Lowest cash held","minimum_cash"],["Break-even resale price","break_even_resale"]];
   const metrics = fields.map(([label,key]) => [label,...rows.map(r=>displayAmount(r[key]))]);
+  metrics.push(["Written funding confirmation",...rows.map(r => r.funding_confirmed === true ? "Confirmed" : "Unconfirmed")]);
   metrics.push(["Protected reserve",...rows.map(reserveText)]);
   section.append(offerTable(["Scenario",...rows.map(r=>r.label)],metrics));
   const s = saved.preoffer;
@@ -467,6 +475,8 @@ function comparisonPanel(homes) {
     ["Bushfire designation near the address",...decisions.map(ctx=>ctx.retained_location_evidence?.find(row=>row.kind==="bushfire_proximity")?.detail || "Unknown")],
     ["Closest saved proposal",...decisions.map(ctx=>ctx.planning?.[0]?.title || "Unknown")],
     ["Price evidence",...briefs.map(b=>b.costs.price_evidence.summary)],
+    ["Settlement funding gap",...briefs.map(b=>displayAmount(b.costs.offer_comparison[0].settlement_funding_gap))],
+    ["Protected reserve",...briefs.map(b=>reserveText(b.costs.offer_comparison[0]))],
     ["Stressed month one surplus",...briefs.map(b=>displayAmount(b.costs.offer_comparison.at(-1).monthly_surplus))],
     ["Break-even resale",...briefs.map(b=>displayAmount(b.costs.offer_comparison[0].break_even_resale))],
     ["Next action",...briefs.map(b=>b.next_action)]];
@@ -490,6 +500,7 @@ function renderOfferResults() {
   $("offer-comparison").replaceChildren();
   if (homes.length>1) $("offer-comparison").append(comparisonPanel(homes));
   $("offer-editor").hidden = true;
+  $("edit-offer").hidden = false;
   const summary = text("div","","offer-lead");
   summary.append(text("p","Pre-offer brief · " + brief.as_of.slice(0,10),"eyebrow"),text("h2",saved.property.label),
     text("p",(saved.preoffer.price_basis === "asking" ? "Asking price " : "Proposed offer ") + displayAmount(saved.preoffer.offer_price)),

@@ -4,8 +4,10 @@
   "asset_url": "https://www.data.act.gov.au/api/views/2egm-dieb/files/13e57c74-edc3-44e9-8c88-93938ea4cc4d?download=true&filename=Website_Qtrly_Jun25.xlsx",
   "asset_sha256": "0302bade00e4158f7cad1413412c167eea9d6b13b6a4eaf02ed7dac40af011df",
   "snapshot_at": "2025-07-07",
-  "published_at": "2025-07-08",
-  "published_unix_seconds": 1751934390,
+  "published_at": null,
+  "first_verified_at": "2026-11-21T05:29:53.526038+00:00",
+  "verification_receipt": "docs/live_collection_check.json",
+  "catalogue_modified_unix_seconds": 1751934390,
   "period_ends": [
     "2024-06-30",
     "2025-06-30"

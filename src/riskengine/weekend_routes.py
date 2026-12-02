@@ -4,7 +4,6 @@ from uuid import UUID
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from .engine import canonical_hash
 from .finance import FinanceInputError
 from .storage import Conflict, Forbidden, NotFound, StoreError
 from .weekend_study import capture, evaluate_study, examples
@@ -97,12 +96,11 @@ def register_weekend(app, store, auth, dashboard):
 
     @app.post("/v1/weekend/assessments/{assessment_id}/replay")
     def replay(assessment_id: str, tenant: str = Depends(auth)):
-        from .pipeline import replay_assessment
+        from .pipeline import assessment_replay_report
 
-        saved, recomputed = replay_assessment(store, tenant, assessment_id)
-        if "weekend" not in saved:
+        if "weekend" not in store.get_assessment(tenant, assessment_id):
             raise HTTPException(422, "This assessment has no weekend worksheet")
-        saved_hash, replay_hash = canonical_hash(saved), canonical_hash(recomputed)
-        if saved_hash != replay_hash:
+        result = assessment_replay_report(store, tenant, assessment_id)
+        if not result["substantive_match"]:
             raise Conflict("The current model differs from the pinned assessment")
-        return {"assessment_id": assessment_id, "exact_match": True, "saved_hash": saved_hash, "replayed_hash": replay_hash}
+        return {**result, "saved_hash": result["saved_result_hash"], "replayed_hash": result["replayed_result_hash"]}

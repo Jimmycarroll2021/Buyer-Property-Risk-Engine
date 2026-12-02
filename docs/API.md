@@ -247,3 +247,9 @@ python -m pytest tests/test_storage_security.py tests/test_api_security.py
 The tests cover tenant/case isolation despite a shared property identifier, trusted-only public publication, scoped raw and derived rights, current policy revocation, immutable evidence and cases, precise pinned replay, concurrent edits, non-mutating waivers, server receipt times, idempotent ingestion, document scope and inert content, HTML escaping, credential redaction, request limits, durable recovery, bounded retries and competing worker claims.
 
 These are executable application controls. SQLite does not provide independent row-level security against a person who can directly open the database file; protect the local account and data directory. A production implementation should add independent infrastructure controls and test them explicitly.
+
+### Replay classifications
+
+The CLI replay command reports the recorded and current runtime versions and hashes. An exact match means the recomputed native result has the same canonical hash as the saved result. For a changed runtime, the engine also reruns the pinned rules and inputs with the original runtime metadata used only for identity construction. A match in that comparison is reported as cross_runtime_equivalent, with exact_match false. All substantive output fields participate in the comparison. Use --require-exact for jobs requiring the original canonical hash. A substantive mismatch fails either mode. Current assessments use check rules 0.3.0 and preoffer version 2.1.0; historical check and preoffer rules remain available during replay.
+
+For new preoffer assessments the comparable screening rule requires at least three distinct homes with matching bedroom count and floor area within 20% of the subject before showing a comparison range. This is a screening assumption with no observed-outcome calibration. Ineligible or insufficient sales do not establish a market range.

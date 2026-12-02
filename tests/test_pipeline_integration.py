@@ -241,7 +241,7 @@ def test_missing_provider_is_an_evidence_gap_not_a_failed_assessment(store, monk
     monkeypatch.setattr(buyer_context, "planning_signals", missing_file)
     result = pipeline.assess_case(store, "tenant-a", case["case_id"])
     assert result["decision_evidence"]["planning"][0]["status"] == "unknown"
-    assert result["decision_evidence"]["crime"][0]["status"] == "available"
+    assert result["decision_evidence"]["crime"][0]["status"] == "historical_only"
 
 
 def test_future_address_and_boundary_captures_cannot_supply_historical_property_evidence(store):

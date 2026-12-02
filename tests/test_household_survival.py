@@ -165,3 +165,23 @@ def test_finance_overrides_apply_at_cutoff_without_reviving_future_base_fields()
     assert withheld["settlement"]["cash_after_settlement"] is None and not withheld["baseline"]["timeline"]
     with pytest.raises(FinanceInputError, match="outside the assessment date"):
         evaluate(finance={"living_monthly": 1000, "received_at": "2026-10-08"})
+
+
+def test_impossible_remaining_cash_with_sufficient_total_but_no_allocation():
+    finance = dict(purchase_price=250000, loan_funds=120000, principal=120000, total_liquid_cash=132000,
+                   cash_after_settlement=5000, acquisition_costs=0, immediate_works=0,
+                   term_months=120, annual_rate_decimal=0, funding_confirmed=True,
+                   protected_reserve=1000, income_monthly=5000, living_monthly=1000,
+                   property_costs_monthly=0, other_debt_monthly=0)
+    case = {"finance": finance}
+    from riskengine.preoffer_costs import preoffer_costs
+    row = preoffer_costs(case, {})["offer_comparison"][0]
+    household = household_survival(case, {}, {"lost_income_monthly": 0, "repair_cost": 0})
+    # Total cash can cover $130k, but cannot also leave the asserted $5k.
+    assert household["settlement"]["state"] == "inconsistent"
+    assert household["settlement"]["funding_gap"] is None
+    assert household["settlement"]["cash_after_settlement"] is None
+    assert not household["combined"]["timeline"]
+    assert row["settlement_funding_gap"] is None
+    assert row["reserve_status"] == "unknown" and row["ending_cash"] is None
+    assert row["funding_confirmed"] is False

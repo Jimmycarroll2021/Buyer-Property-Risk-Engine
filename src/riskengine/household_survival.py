@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from decimal import Decimal, localcontext
 
-from .finance import FinanceInputError, ONE, PRECISION, ZERO, _budget, amount, loan_schedule, money, monthly_payment, months
+from .finance import FinanceInputError, ONE, PRECISION, ZERO, _budget, amount, cash_constraints, loan_schedule, money, monthly_payment, months
 from .preoffer_costs import _instant, _sale_costs
 
 
@@ -23,7 +23,7 @@ def _dollars(value):
     return f"{'-' if value < 0 else ''}A${abs(value):,.2f}"
 
 
-def _funding(f, offer):
+def _funding(f, offer, *, legacy):
     """Use the quoted terms at the original price; mark changed offers provisional."""
     gaps = set()
     original = _value(f, "purchase_price")
@@ -68,6 +68,8 @@ def _funding(f, offer):
     contradictory = None not in (total, allocated, original_cash) and allocated + original_cash > total
     if None not in (cash, total, contribution) and cash + contribution > total:
         contradictory = True
+    if not legacy:
+        gap, contradictory = cash_constraints(contribution, allocated, total, cash, originally_remaining=original_cash)
     if contradictory:
         gaps.add("reconcile_cash_double_allocation")
         cash = None
@@ -233,7 +235,7 @@ def _exits(f, options, schedule, contribution):
     return rows
 
 
-def household_survival(case, assessment, options=None):
+def household_survival(case, assessment, options=None, *, legacy=False):
     """Return serializable AUD estimates. Unavailable inputs leave affected estimates unknown."""
     options = case.get("preoffer", {}) if options is None else options
     if not isinstance(options, dict):
@@ -253,11 +255,11 @@ def household_survival(case, assessment, options=None):
     f = {**({} if unavailable else f), **overrides}
     with localcontext() as ctx:
         ctx.prec = PRECISION
-        return _survival(case, f, options, unavailable)
+        return _survival(case, f, options, unavailable, legacy)
 
 
-def _survival(case, f, options, unavailable):
-    settlement, opening, contribution, gaps = _funding(f, _value(options, "offer_price"))
+def _survival(case, f, options, unavailable, legacy):
+    settlement, opening, contribution, gaps = _funding(f, _value(options, "offer_price"), legacy=legacy)
     reserve = _value(f, "protected_reserve")
     if reserve is None:
         gaps.add("protected_reserve")

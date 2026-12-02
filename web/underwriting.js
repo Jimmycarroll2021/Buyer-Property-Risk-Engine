@@ -197,6 +197,8 @@ function survivalLead(saved,brief) {
     lead.append(line);
   }
   if (s.offer_price != null) lead.append(text("p",(survival.illustrative ? "Fictional offer " : "Price entered ")+displayAmount(s.offer_price)));
+  lead.append(labelledFact("Settlement funding", readable(s.state)),
+    labelledFact("Settlement funding gap", displayAmount(s.funding_gap)));
   const low=survival.combined;
   const leadDetail=low.minimum_cash==null ? survival.detail : "Lowest cash "+displayAmount(low.minimum_cash)+" in month "+low.minimum_cash_month+". "+
     (Number(low.cash_shortfall)>0 ? "The household needs "+displayAmount(low.cash_shortfall)+" more to meet its payments." :

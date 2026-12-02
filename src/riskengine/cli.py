@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import sys
+import tempfile
 from .paths import data_root, project_root
 from .preoffer_assessment import buyer_first
 from .storage import Store, StoreError
@@ -14,10 +15,22 @@ from .storage import Store, StoreError
 def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
-def write_json(path, value):
+def write_private_text(path, content):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    fd, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def write_json(path, value):
+    write_private_text(path, json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
 
 def initialise(directory, tenant="demo"):
     directory.mkdir(parents=True, exist_ok=True)
@@ -64,6 +77,7 @@ def _parser():
     s.add_argument("--buyer-inputs", help="Private JSON containing finance, buyer_protection and optional preoffer scenario inputs")
     s.add_argument("--output", default="runtime/preoffer-assessment.json")
     s = sub.add_parser("replay", help="Verify an immutable assessment against its pinned inputs")
+    s.add_argument("--require-exact", action="store_true", help="Also fail when only runtime provenance differs")
     s.add_argument("assessment_id")
     sub.add_parser("sources", help="List configured source IDs, adapters and activation status")
     s = sub.add_parser("collect", help="Capture one configured source with explicit scope limits")
@@ -130,7 +144,7 @@ def main(argv=None):
                 import_observations(store, args.tenant, case["case_id"], observations, trusted_public=True, preserve_received_at=True)
                 assessment = assess_case(store, args.tenant, case["case_id"])
                 write_json(directory / "demo-assessment.json", buyer_first(assessment))
-                (directory / "demo-report.html").write_text(render_assessment(assessment), encoding="utf-8")
+                write_private_text(directory / "demo-report.html", render_assessment(assessment))
                 result = {"case_id": case["case_id"], "assessment_id": assessment["assessment_id"], "status": assessment["status"],
                           "coverage": assessment["coverage"], "report": str(directory / "demo-report.html"),
                           "note": "Synthetic demonstration. Missing checks remain visible."}
@@ -177,17 +191,15 @@ def main(argv=None):
                     store.save_case(args.tenant, case, case["case_version"])
                 result = assess_case(store, args.tenant, args.case_id)
                 write_json(args.output, buyer_first(result))
-                Path(args.output).with_suffix(".html").write_text(render_assessment(result), encoding="utf-8")
+                write_private_text(Path(args.output).with_suffix(".html"), render_assessment(result))
                 result = {"buyer_summary": result["buyer_summary"], "case_id": args.case_id, "assessment_id": result["assessment_id"], "status": result["status"],
                           "json": str(Path(args.output).resolve()), "report": str(Path(args.output).with_suffix(".html").resolve())}
             elif args.command == "replay":
-                from .engine import canonical_hash
-                from .pipeline import replay_assessment
-                saved, replayed = replay_assessment(store, args.tenant, args.assessment_id)
-                equal = canonical_hash(saved) == canonical_hash(replayed)
-                result = {"assessment_id": args.assessment_id, "exact_match": equal,
-                          "saved_result_hash": canonical_hash(saved), "replayed_result_hash": canonical_hash(replayed)}
-                if not equal: print(json.dumps(result, indent=2)); return 2
+                from .pipeline import assessment_replay_report
+                result = assessment_replay_report(store, args.tenant, args.assessment_id)
+                if not result["substantive_match"] or (args.require_exact and not result["exact_match"]):
+                    print(json.dumps(result, indent=2))
+                    return 2
             elif args.command == "collect":
                 bounds = read_json(args.bounds) if args.bounds else None
                 if args.enqueue:

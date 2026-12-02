@@ -6,7 +6,7 @@ from .engine import canonical_hash
 from .paths import project_root
 from .storage import Conflict
 
-PREOFFER_VERSION = "2.0.0"
+PREOFFER_VERSION = "2.1.0"
 IDENTITY_SOURCES = {"act_addresses", "act_blocks", "act_unit", "act_boundary"}
 SALES_SOURCE = "act_settled_sales"
 
@@ -64,12 +64,12 @@ def sales_inputs(restricted):
     return json.loads((project_root() / "config/preoffer_sales.json").read_bytes())
 
 
-def calculate_survival(case, assessment, options):
+def calculate_survival(case, assessment, options, *, legacy=False):
     from .household_survival import household_survival
     from .storage import SURVIVAL_AMOUNTS, SURVIVAL_MONTHS
 
     options = {k: v for k, v in options.items() if v is not None or k not in SURVIVAL_AMOUNTS | SURVIVAL_MONTHS}
-    return household_survival(case, assessment, options)
+    return household_survival(case, assessment, options, legacy=legacy)
 
 
 def _buyer_priorities(brief, decision):
@@ -144,14 +144,14 @@ def apply_preoffer(case, assessment, capture, *, version=PREOFFER_VERSION):
     from .preoffer_brief import build_preoffer_brief
     from .preoffer_costs import preoffer_costs
 
-    if version not in ("1.0.0", PREOFFER_VERSION) or not isinstance(capture, dict) or "sales_capture" not in capture:
+    if version not in ("1.0.0", "2.0.0", PREOFFER_VERSION) or not isinstance(capture, dict) or "sales_capture" not in capture:
         raise Conflict("The recorded pre-offer rules or evidence are unavailable for replay")
     options = case.get("preoffer") or {}
     if capture.get("private_sales_withheld"):
         options = {**options, "comparable_sales": []}
-    costs = preoffer_costs(case, assessment, options, sales_capture=capture["sales_capture"])
+    costs = preoffer_costs(case, assessment, options, sales_capture=capture["sales_capture"], legacy=version != PREOFFER_VERSION)
     brief = build_preoffer_brief(case, assessment, assessment["decision_evidence"], costs)
-    if version == PREOFFER_VERSION:
+    if version != "1.0.0":
         from .buyer_protection import buyer_protection
         from .buyer_underwriting import buyer_underwriting
 
@@ -161,7 +161,7 @@ def apply_preoffer(case, assessment, capture, *, version=PREOFFER_VERSION):
         if capture["private_underwriting_withheld"]:
             options = {**options, "underwriting": {}}
         scoped_case = {**case, "preoffer": options}
-        survival = calculate_survival(scoped_case, assessment, options)
+        survival = calculate_survival(scoped_case, assessment, options, legacy=version != PREOFFER_VERSION)
         protection = buyer_protection(scoped_case, survival)
         underwriting = buyer_underwriting(scoped_case, assessment, context, costs, survival)
         brief.update(rule_version=version, survival=survival, protection=protection, underwriting=underwriting)
@@ -177,7 +177,7 @@ def apply_preoffer(case, assessment, capture, *, version=PREOFFER_VERSION):
               "preoffer_capture": capture, "preoffer_brief": brief,
               "input_hash": canonical_hash({"purchase_input_hash": assessment["input_hash"],
                                             "preoffer_version": version, "capture": capture})}
-    if version == PREOFFER_VERSION:
+    if version != "1.0.0":
         result["buyer_summary"] = {
             "household_decision": survival["headline"], "explanation": survival.get("detail"),
             "illustrative_finance": brief["illustrative_finance"],

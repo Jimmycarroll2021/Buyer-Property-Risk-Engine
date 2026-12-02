@@ -201,7 +201,7 @@ def _location_context(context):
                                "Reassess accessibility after a confirmed route, service and opening date are available.",
                                None, row.get("as_of"), refs, role="transport_context"))
     for row in context.get("crime", []):
-        if row.get("status") == "available":
+        if row.get("status") in {"available", "historical_only"}:
             notes.append(_item(row["title"], row["title"], row["detail"], "Use this as historical suburb context.",
                                "A newer like-for-like series would update the area comparison only.",
                                None, row["as_of"], [row.get("source_url")], role="historical_area_context"))
